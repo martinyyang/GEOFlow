@@ -568,13 +568,28 @@ HTACCESS;
         $settings = $channel->resolvedSiteSettings();
         $siteName = (string) $settings['site_name'];
         $description = trim((string) $settings['site_description']);
-        $homeUrl = $this->publicFrontBaseUrl((string) $channel->endpoint_url).'/';
+        $baseUrl = $this->publicFrontBaseUrl((string) $channel->endpoint_url);
+        $homeUrl = $baseUrl.'/';
+        $host = strtolower((string) (parse_url($baseUrl, PHP_URL_HOST) ?: $channel->domain));
+        $path = '/'.trim((string) parse_url($baseUrl, PHP_URL_PATH), '/');
+        $scheme = (string) (parse_url($baseUrl, PHP_URL_SCHEME) ?: 'https');
+        $port = parse_url($baseUrl, PHP_URL_PORT);
+
+        if (($host === 'www.fetchchina.com' || $host === 'fetchchina.com') && $path === '/blog') {
+            $origin = $scheme.'://'.$host.(is_int($port) ? ':'.$port : '');
+            $siteBlock = "- Home: {$origin}/\n"
+                ."- Blog: {$origin}/blog/\n"
+                ."- Canonical sitemap: {$origin}/sitemap.xml\n"
+                ."- Blog URL list: {$origin}/blog/sitemap.txt\n\n";
+        } else {
+            $siteBlock = "- Home: {$homeUrl}\n"
+                ."- Sitemap: {$homeUrl}sitemap.txt\n\n";
+        }
 
         return "# {$siteName}\n\n"
             .($description !== '' ? "> {$description}\n\n" : '')
             ."## Site\n\n"
-            ."- Home: {$homeUrl}\n"
-            ."- Sitemap: {$homeUrl}sitemap.txt\n\n"
+            .$siteBlock
             ."## Articles\n\n"
             ."No articles have been published yet.\n";
     }
@@ -2103,16 +2118,10 @@ function pruneStaticListPages(array $config, int $totalPages): int
 function syncExistingDiscoveryFiles(array $config): void
 {
     $root = staticRoot($config);
-    $targets = [
-        'llms.txt' => static fn (): string => renderLlmsText($config),
-        'sitemap.txt' => static fn (): string => renderSitemapText($config),
-    ];
-
-    foreach ($targets as $relativePath => $renderer) {
-        $file = $root.'/'.$relativePath;
-        if (is_file($file) && is_writable($file)) {
-            @file_put_contents($file, $renderer());
-        }
+    // Only refresh an existing static llms.txt in rewrite mode; never overwrite sitemap.txt as a side effect.
+    $file = $root.'/llms.txt';
+    if (is_file($file) && is_writable($file)) {
+        @file_put_contents($file, renderLlmsText($config));
     }
 }
 
@@ -3113,12 +3122,9 @@ function renderArticlePage(array $config, string $slug): void
         }
         echo '</div>';
     }
-    $rawExcerpt = trim((string) ($article['excerpt'] ?? ''));
-    if ($rawExcerpt !== '' && ! looksAbruptLatinCut($rawExcerpt)) {
-        $cleanExcerpt = stripMarkdownToPlain($rawExcerpt);
-        if ($cleanExcerpt !== '') {
-            echo '<p class="summary">'.h($cleanExcerpt).'</p>';
-        }
+    $excerpt = trim((string) ($article['excerpt'] ?? ''));
+    if ($excerpt !== '' && ! looksAbruptLatinCut($excerpt)) {
+        echo '<p class="summary">'.h($excerpt).'</p>';
     } else {
         $summary = articleSummary($article, 180);
         if ($summary !== '') {
@@ -3162,6 +3168,16 @@ function isPublishedArticle(array $article): bool
     return $status === '' || $status === 'published';
 }
 
+function isFetchChinaBlogSite(array $config): bool
+{
+    $publicBaseUrl = rtrim((string) ($config['public_base_url'] ?? ''), '/');
+    $host = strtolower((string) (parse_url($publicBaseUrl, PHP_URL_HOST) ?: ($config['domain'] ?? '')));
+    $basePath = staticBasePath($config);
+
+    return ($host === 'www.fetchchina.com' || $host === 'fetchchina.com')
+        && $basePath === '/blog';
+}
+
 function renderLlmsText(array $config): string
 {
     $settings = siteSettings($config);
@@ -3180,8 +3196,24 @@ function renderLlmsText(array $config): string
 
     $lines[] = '## Site';
     $lines[] = '';
-    $lines[] = '- Home: '.$homeUrl;
-    $lines[] = '- Sitemap: '.$sitemapUrl;
+    if (isFetchChinaBlogSite($config)) {
+        $publicBaseUrl = rtrim((string) ($config['public_base_url'] ?? ''), '/');
+        $scheme = parse_url($publicBaseUrl, PHP_URL_SCHEME);
+        $host = parse_url($publicBaseUrl, PHP_URL_HOST);
+        $port = parse_url($publicBaseUrl, PHP_URL_PORT);
+        $origin = (is_string($scheme) && $scheme !== '' ? $scheme : 'https')
+            .'://'
+            .(is_string($host) && $host !== '' ? $host : 'www.fetchchina.com')
+            .(is_int($port) ? ':'.$port : '');
+        $blogUrl = $origin.'/blog/';
+        $lines[] = '- Home: '.$origin.'/';
+        $lines[] = '- Blog: '.$blogUrl;
+        $lines[] = '- Canonical sitemap: '.$origin.'/sitemap.xml';
+        $lines[] = '- Blog URL list: '.$blogUrl.'sitemap.txt';
+    } else {
+        $lines[] = '- Home: '.$homeUrl;
+        $lines[] = '- Sitemap: '.$sitemapUrl;
+    }
     $lines[] = '';
     $lines[] = '## Articles';
     $lines[] = '';
@@ -3201,13 +3233,8 @@ function renderLlmsText(array $config): string
 
         $title = textMapLine((string) ($article['title'] ?? 'Untitled Article'));
         $linkTitle = str_replace(['[', ']'], ['(', ')'], $title !== '' ? $title : $slug);
-        $url = frontSiteUrl($config, '/article/'.rawurlencode($slug));
-        $summary = textMapLine(articleSummary($article, 180));
-        $line = '- ['.$linkTitle.']('.$url.')';
-        if ($summary !== '') {
-            $line .= ': '.$summary;
-        }
-        $lines[] = $line;
+        $url = rtrim(frontSiteUrl($config, '/article/'.rawurlencode($slug)), '/');
+        $lines[] = '- ['.$linkTitle.']('.$url.')';
         $emitted++;
     }
 

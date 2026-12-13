@@ -16,7 +16,7 @@ class DistributionTargetSiteExcerptAndLlmsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_list_and_article_summaries_strip_markdown_while_preserving_article_body_html(): void
+    public function test_list_summaries_strip_markdown_while_article_page_summary_and_body_keep_base_behavior(): void
     {
         if (! class_exists(ZipArchive::class)) {
             $this->markTestSkipped('ZipArchive is not available.');
@@ -152,10 +152,10 @@ PHP
 
             $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $articleHtml, $articleSummaryMatch));
             $articleSummaryText = html_entity_decode($articleSummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-            $this->assertDoesNotMatchRegularExpression('/(^|\s)#{1,6}(\s|$)/u', $articleSummaryText);
-            $this->assertStringNotContainsString('**', $articleSummaryText);
-            $this->assertDoesNotMatchRegularExpression('/(^|\s)>/u', $articleSummaryText);
-            $this->assertStringContainsString('Quick Answer: In 2026, Taobao officially provides', $articleSummaryText);
+            $this->assertSame(
+                '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select…',
+                $articleSummaryText
+            );
 
             // Article body HTML formatting must stay intact.
             $this->assertStringContainsString('<blockquote><p><strong>Quick Answer:</strong>', $articleHtml);
@@ -207,8 +207,27 @@ PHP
         $package = app(DistributionTargetSitePackageBuilder::class)->build($channel, 'gfk_llms_test', 'gfsec_llms_test');
         $zip = new ZipArchive;
         $this->assertTrue($zip->open($package['path']));
+        $initialZipLlms = (string) $zip->getFromName('llms.txt');
         $this->assertTrue($zip->extractTo($extractPath));
         $zip->close();
+
+        $original15 = [
+            '1688-vs-taobao-where-can-overseas-buyers-get-the-best-wholesale-prices-in-2026' => '1688 vs Taobao: Which Suits Overseas Buyers in 2026?',
+            'how-to-verify-chinese-suppliers-a-comparison-of-1688-and-taobao-merchant-ratings-2026-guide' => 'How to Verify Chinese Suppliers: A Comparison of 1688 and Taobao Merchant Ratings (2026 Guide)',
+            'chinas-mobile-revolution-how-wechat-and-alipay-transformed-daily-life' => "China's Mobile Revolution: How WeChat and Alipay Transformed Daily Life",
+            'best-taobao-agent-2026' => 'Best Taobao Agent in 2026? What to Compare Before You Pick',
+            'dhl-shipping-rate-and-policy-updates' => 'DHL Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+            'fedex-shipping-rate-and-policy-updates' => 'FedEx Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+            'ups-shipping-rate-and-policy-updates' => 'UPS Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+            'how-to-buy-from-xianyu' => 'How to Buy from Xianyu from Overseas: 2026 Access & Buying Guide',
+            'how-to-check-second-hand-condition' => 'How to Check Second-Hand Condition Before You Pay',
+            'how-to-choose-xianyu-agent' => 'How to Choose a Xianyu Agent in 2026: 7-Point Selection Checklist for Buying Secondhand Goods Safely',
+            'how-to-pay-a-taobao-agent' => 'How to Pay a Taobao Agent from Abroad (2026 Wise Guide)',
+            'is-fetchchina-legit' => 'Is FetchChina Legit? How Orders, Photos & Payments Work',
+            'taobao-double-11-2026-guide' => 'Taobao Double 11 (11.11) 2026 Guide: Sale Calendar, Instant Discounts & Agent Sourcing',
+            'taobao-to-usa' => 'Buying from Taobao to the USA: 2026 Customs & Duty Guide',
+            'xianyu-agent' => 'Xianyu Agent: Buy Second-Hand from China with Arrival Photos',
+        ];
 
         $missing13 = [
             'buy-chinese-running-shoes-taobao' => 'Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361°',
@@ -226,29 +245,21 @@ PHP
             'warehouse-arrival-photos' => 'Warehouse Arrival Photos vs QC: What China Shopping Agents Actually Show',
         ];
 
+        $all28 = array_merge($original15, $missing13);
         $articlesDir = $extractPath.'/storage/articles';
-        $day = 28;
-        foreach ($missing13 as $slug => $title) {
+        $minute = 50;
+        foreach ($all28 as $slug => $title) {
             $this->writeArticleJson(
                 $articlesDir,
                 $slug,
                 $title,
-                sprintf('2026-12-%02d 10:00:00', $day--),
+                sprintf('2026-12-28 10:%02d:00', $minute--),
                 '# '.$title.' > **Quick Answer:** Plain summary for '.$slug,
                 '# '.$title."\n\nBody text.",
                 'published'
             );
         }
 
-        $this->writeArticleJson(
-            $articlesDir,
-            'taobao-to-usa',
-            'Taobao to USA Shipping 2026: Duties, Consolidation & What to Budget',
-            '2026-12-01 10:00:00',
-            '**FetchChina** > **In force:** US **de minimis** guide.',
-            'Body text.',
-            'published'
-        );
         $this->writeArticleJson(
             $articlesDir,
             'buy-chinese-skincare-taobao',
@@ -272,12 +283,15 @@ $staticResult = rebuildStaticSite($config);
 $staticLlms = (string) file_get_contents(__DIR__ . '/llms.txt');
 $llmsRendered = renderLlmsText($config);
 
-// Also confirm rewrite mode refreshes an existing stale llms.txt file on disk.
+// Confirm rewrite mode refreshes an existing stale llms.txt without overwriting sitemap.txt.
 $rewriteConfig = $config;
 $rewriteConfig['static_publish_enabled'] = false;
+$sitemapSentinel = "# sentinel-sitemap-do-not-overwrite\n";
 file_put_contents(__DIR__ . '/llms.txt', "# Stale\nNo articles have been published yet.\n");
+file_put_contents(__DIR__ . '/sitemap.txt', $sitemapSentinel);
 $rewriteResult = rebuildStaticSite($rewriteConfig);
 $llmsAfterRewriteSync = (string) file_get_contents(__DIR__ . '/llms.txt');
+$sitemapAfterRewriteSync = (string) file_get_contents(__DIR__ . '/sitemap.txt');
 $llmsRewriteRendered = renderLlmsText($rewriteConfig);
 
 echo json_encode([
@@ -286,6 +300,8 @@ echo json_encode([
     'llms_rendered' => $llmsRendered,
     'rewrite_result' => $rewriteResult,
     'llms_after_rewrite_sync' => $llmsAfterRewriteSync,
+    'sitemap_after_rewrite_sync' => $sitemapAfterRewriteSync,
+    'sitemap_sentinel' => $sitemapSentinel,
     'llms_rewrite_rendered' => $llmsRewriteRendered,
 ]);
 PHP
@@ -303,24 +319,49 @@ PHP
             $staticLlms = (string) $output['static_llms'];
             $this->assertSame($output['llms_rendered'], $staticLlms);
             $this->assertSame($output['llms_rewrite_rendered'], $output['llms_after_rewrite_sync']);
+            $this->assertSame($output['sitemap_sentinel'], $output['sitemap_after_rewrite_sync']);
 
             // Confirm no parent/root llms.txt is generated outside the configured blog site directory.
             $this->assertFileDoesNotExist($parentTempDir.'/llms.txt');
 
-            $this->assertStringContainsString('# Fetch China Blog', $staticLlms);
-            $this->assertStringContainsString('- Home: https://www.fetchchina.com/blog/', $staticLlms);
-            $this->assertStringContainsString('- Sitemap: https://www.fetchchina.com/blog/sitemap.txt', $staticLlms);
+            $expectedHeader = implode("\n", [
+                '# Fetch China Blog',
+                '',
+                '> You Pick. We Fetch.',
+                '',
+                '## Site',
+                '',
+                '- Home: https://www.fetchchina.com/',
+                '- Blog: https://www.fetchchina.com/blog/',
+                '- Canonical sitemap: https://www.fetchchina.com/sitemap.xml',
+                '- Blog URL list: https://www.fetchchina.com/blog/sitemap.txt',
+                '',
+                '## Articles',
+                '',
+            ]);
+            $this->assertStringStartsWith($expectedHeader, $initialZipLlms);
+            $this->assertStringStartsWith($expectedHeader, $staticLlms);
 
-            foreach ($missing13 as $slug => $title) {
-                $expectedLink = '- ['.$title.'](https://www.fetchchina.com/blog/article/'.$slug.'/)';
-                $this->assertStringContainsString($expectedLink, $staticLlms);
+            $expectedArticleLines = [];
+            foreach ($all28 as $slug => $title) {
+                $expectedArticleLines[] = '- ['.$title.'](https://www.fetchchina.com/blog/article/'.$slug.')';
             }
-            $this->assertStringContainsString('- [Taobao to USA Shipping 2026: Duties, Consolidation & What to Budget](https://www.fetchchina.com/blog/article/taobao-to-usa/)', $staticLlms);
+            $expectedCompleteLlms = $expectedHeader."\n".implode("\n", $expectedArticleLines)."\n";
+            $this->assertSame($expectedCompleteLlms, $staticLlms);
+            $this->assertSame($expectedCompleteLlms, (string) $output['llms_after_rewrite_sync']);
+
+            $articleLines = array_values(array_filter(
+                explode("\n", trim($staticLlms)),
+                static fn (string $line): bool => str_starts_with($line, '- [')
+            ));
+            $this->assertCount(28, $articleLines);
+            foreach ($articleLines as $line) {
+                $this->assertMatchesRegularExpression('/^- \[.+\]\(https:\/\/www\.fetchchina\.com\/blog\/article\/[a-z0-9-]+\)$/', $line);
+            }
 
             $this->assertStringNotContainsString('buy-chinese-skincare-taobao', $staticLlms);
             $this->assertStringNotContainsString('Shelved Skincare Article', $staticLlms);
             $this->assertStringNotContainsString('**Quick Answer:**', $staticLlms);
-            $this->assertStringNotContainsString('**In force:**', $staticLlms);
         } finally {
             if (is_file($package['path'])) {
                 unlink($package['path']);
@@ -394,8 +435,16 @@ PHP
             $proc->mustRun();
             $llms = $proc->getOutput();
 
+            $this->assertStringContainsString("- Home: https://example.com/blog/\n", $llms);
+            $this->assertStringContainsString("- Sitemap: https://example.com/blog/sitemap.txt\n", $llms);
+            $this->assertStringNotContainsString('Canonical sitemap:', $llms);
+            $this->assertStringNotContainsString('Blog URL list:', $llms);
+
             for ($i = 1; $i <= 205; $i++) {
-                $this->assertStringContainsString(sprintf('/article/bulk-article-%03d)', $i), $llms);
+                $this->assertStringContainsString(
+                    sprintf("- [Bulk Article %d](https://example.com/blog/article/bulk-article-%03d)\n", $i, $i),
+                    $llms
+                );
             }
         } finally {
             if (is_file($package['path'])) {
