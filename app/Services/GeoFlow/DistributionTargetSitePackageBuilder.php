@@ -1660,16 +1660,65 @@ function looksAbruptLatinCut(string $text): bool
     return preg_match('/[A-Za-z0-9]$/u', mb_substr($text, -1, 1, 'UTF-8')) === 1;
 }
 
+function stripMarkdownToPlain(string $text): string
+{
+    $text = strip_tags($text);
+    if (trim($text) === '') {
+        return '';
+    }
+
+    // Remove fenced code block delimiters while keeping inner text.
+    $text = preg_replace('/```[^\r\n`]*\r?\n?/u', ' ', $text) ?? $text;
+    // Replace markdown images and links with their visible text.
+    $text = preg_replace('/!\[([^\]]*)\]\([^)]*\)/u', '$1', $text) ?? $text;
+    $text = preg_replace('/\[([^\]]+)\]\([^)]*\)/u', '$1', $text) ?? $text;
+    $text = preg_replace('/\[([^\]]+)\]\[[^\]]*\]/u', '$1', $text) ?? $text;
+    // Clean truncated markdown links at end of pre-cut excerpts (e.g. "PayPal. […").
+    $text = preg_replace('/\[([^\]]+)\]\([^)\s]*$/u', '$1', $text) ?? $text;
+    $text = preg_replace('/\s*\[\s*(?:…|\.{3})?$/u', '', $text) ?? $text;
+    // Unwrap inline code spans and strip stray backticks.
+    $text = preg_replace('/`([^`]+)`/u', '$1', $text) ?? $text;
+    $text = str_replace('`', '', $text);
+    // Remove markdown horizontal rules and table separator lines.
+    $text = preg_replace('/(?:^|\R)[ \t]*(?:[-*_][ \t]*){3,}(?=\R|$)/u', ' ', $text) ?? $text;
+    $text = preg_replace('/(?:^|\R)[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*(?=\R|$)/u', ' ', $text) ?? $text;
+    // Strip ATX heading markers both at line starts and inline in flattened excerpts (keeps "C#" and "#1").
+    $text = preg_replace('/(?:^|\R)[ \t]*#{1,6}[ \t]+/u', ' ', $text) ?? $text;
+    $text = preg_replace('/(?:^|\s)#{1,6}(?=\s|$)/u', ' ', $text) ?? $text;
+    // Strip blockquote markers both at line starts and inline in flattened excerpts.
+    $text = preg_replace('/(?:^|\R)[ \t]*>+[ \t]*/u', ' ', $text) ?? $text;
+    $text = preg_replace('/(?:^|\s)>+(?=\s|$)/u', ' ', $text) ?? $text;
+    // Strip unordered list bullets at line starts.
+    $text = preg_replace('/(?:^|\R)[ \t]*[-*+][ \t]+/u', ' ', $text) ?? $text;
+    // Unwrap emphasis/strong/strikethrough markers and remove unclosed ** / __ pairs.
+    $text = preg_replace('/\*\*(.+?)\*\*/us', '$1', $text) ?? $text;
+    $text = preg_replace('/__(.+?)__/us', '$1', $text) ?? $text;
+    $text = preg_replace('/~~(.+?)~~/us', '$1', $text) ?? $text;
+    $text = preg_replace('/(?<!\*)\*([^\s*](?:[^*]*[^\s*])?)\*(?!\*)/us', '$1', $text) ?? $text;
+    $text = preg_replace('/(?<!\w)_([^\s_](?:[^_]*[^\s_])?)_(?!\w)/us', '$1', $text) ?? $text;
+    $text = str_replace(['**', '__'], '', $text);
+
+    $text = preg_replace('/\s+/u', ' ', $text) ?? $text;
+
+    return trim($text);
+}
+
 function articleSummary(array $article, int $limit = 160): string
 {
-    $summary = trim((string) ($article['excerpt'] ?? $article['meta_description'] ?? ''));
-    $fromContent = trim(strip_tags((string) ($article['content'] ?? '')));
+    $rawSummary = trim((string) ($article['excerpt'] ?? ''));
+    if ($rawSummary === '') {
+        $rawSummary = trim((string) ($article['meta_description'] ?? ''));
+    }
+    $fromContent = stripMarkdownToPlain(stripLeadingTitleHeading((string) ($article['content'] ?? ''), (string) ($article['title'] ?? '')));
 
-    if ($summary !== '' && looksAbruptLatinCut($summary) && $fromContent !== '') {
+    if ($rawSummary !== '' && looksAbruptLatinCut($rawSummary) && $fromContent !== '') {
         return truncateAtWordBoundary($fromContent, $limit);
     }
-    if ($summary !== '') {
-        return truncateAtWordBoundary($summary, $limit);
+    if ($rawSummary !== '') {
+        $summary = stripMarkdownToPlain($rawSummary);
+        if ($summary !== '') {
+            return truncateAtWordBoundary($summary, $limit);
+        }
     }
 
     return truncateAtWordBoundary($fromContent, $limit);
@@ -1684,12 +1733,12 @@ function articleMetaDescription(array $article, int $limit = 160): string
         return preg_replace('/\s+/u', ' ', $meta) ?: $meta;
     }
 
-    $description = trim((string) ($article['excerpt'] ?? ''));
+    $description = stripMarkdownToPlain((string) ($article['excerpt'] ?? ''));
     if ($description === '') {
-        $description = trim(strip_tags((string) ($article['content_html'] ?? '')));
+        $description = stripMarkdownToPlain((string) ($article['content_html'] ?? ''));
     }
     if ($description === '') {
-        $description = trim(strip_tags((string) ($article['content'] ?? '')));
+        $description = stripMarkdownToPlain((string) ($article['content'] ?? ''));
     }
     $description = preg_replace('/\s+/u', ' ', $description) ?: $description;
 
@@ -2051,9 +2100,27 @@ function pruneStaticListPages(array $config, int $totalPages): int
     return $removed;
 }
 
+function syncExistingDiscoveryFiles(array $config): void
+{
+    $root = staticRoot($config);
+    $targets = [
+        'llms.txt' => static fn (): string => renderLlmsText($config),
+        'sitemap.txt' => static fn (): string => renderSitemapText($config),
+    ];
+
+    foreach ($targets as $relativePath => $renderer) {
+        $file = $root.'/'.$relativePath;
+        if (is_file($file) && is_writable($file)) {
+            @file_put_contents($file, $renderer());
+        }
+    }
+}
+
 function rebuildStaticSite(array $config): array
 {
     if (! staticPublishEnabled($config)) {
+        syncExistingDiscoveryFiles($config);
+
         return ['enabled' => false, 'articles' => 0];
     }
 
@@ -2754,7 +2821,6 @@ function renderHomePage(array $config, int $page = 1): void
         $title = (string) ($article['title'] ?? '未命名文章');
         $category = is_array($article['category'] ?? null) ? (string) ($article['category']['name'] ?? '默认分类') : '默认分类';
         $publishedAt = substr((string) ($article['published_at'] ?? $article['updated_at'] ?? ''), 0, 10);
-        $summary = (string) ($article['excerpt'] ?? $article['meta_description'] ?? '');
         $articleUrl = frontSitePath($config, '/article/'.rawurlencode($slug));
         echo '<article class="card"><div class="meta"><span class="chip">'.h($category).'</span><span>'.h($publishedAt).'</span></div>';
         echo '<h2><a href="'.h($articleUrl).'">'.h($title).'</a></h2>';
@@ -3047,9 +3113,12 @@ function renderArticlePage(array $config, string $slug): void
         }
         echo '</div>';
     }
-    $excerpt = trim((string) ($article['excerpt'] ?? ''));
-    if ($excerpt !== '' && ! looksAbruptLatinCut($excerpt)) {
-        echo '<p class="summary">'.h($excerpt).'</p>';
+    $rawExcerpt = trim((string) ($article['excerpt'] ?? ''));
+    if ($rawExcerpt !== '' && ! looksAbruptLatinCut($rawExcerpt)) {
+        $cleanExcerpt = stripMarkdownToPlain($rawExcerpt);
+        if ($cleanExcerpt !== '') {
+            echo '<p class="summary">'.h($cleanExcerpt).'</p>';
+        }
     } else {
         $summary = articleSummary($article, 180);
         if ($summary !== '') {
@@ -3086,11 +3155,20 @@ function textMapLine(string $value): string
     return trim(is_string($value) ? $value : '');
 }
 
+function isPublishedArticle(array $article): bool
+{
+    $status = strtolower(trim((string) ($article['status'] ?? '')));
+
+    return $status === '' || $status === 'published';
+}
+
 function renderLlmsText(array $config): string
 {
     $settings = siteSettings($config);
     $siteName = textMapLine((string) $settings['site_name']);
     $description = textMapLine((string) $settings['site_description']);
+    $homeUrl = frontSiteUrl($config, '/');
+    $sitemapUrl = rtrim($homeUrl, '/').'/sitemap.txt';
     $lines = [
         '# '.($siteName !== '' ? $siteName : 'GEOFlow Target Site'),
         '',
@@ -3102,32 +3180,39 @@ function renderLlmsText(array $config): string
 
     $lines[] = '## Site';
     $lines[] = '';
-    $lines[] = '- Home: '.frontSiteUrl($config, '/');
-    $lines[] = '- Sitemap: '.frontSiteUrl($config, '/sitemap.txt');
+    $lines[] = '- Home: '.$homeUrl;
+    $lines[] = '- Sitemap: '.$sitemapUrl;
     $lines[] = '';
     $lines[] = '## Articles';
     $lines[] = '';
 
     $articles = loadArticles($config);
-    if ($articles === []) {
-        $lines[] = 'No articles have been published yet.';
-    } else {
-        foreach (array_slice($articles, 0, 200) as $article) {
-            $slug = (string) ($article['slug'] ?? '');
-            if ($slug === '') {
-                continue;
-            }
-            $title = textMapLine((string) ($article['title'] ?? 'Untitled Article'));
-            $summary = textMapLine((string) ($article['excerpt'] ?? $article['meta_description'] ?? ''));
-            if ($summary === '') {
-                $summary = textMapLine(truncateAtWordBoundary(strip_tags((string) ($article['content'] ?? '')), 180));
-            }
-            $line = '- '.($title !== '' ? $title : $slug).' - '.frontSiteUrl($config, '/article/'.rawurlencode($slug));
-            if ($summary !== '') {
-                $line .= ' - '.$summary;
-            }
-            $lines[] = $line;
+    $seenSlugs = [];
+    $emitted = 0;
+    foreach ($articles as $article) {
+        if (! isPublishedArticle($article)) {
+            continue;
         }
+        $slug = trim((string) ($article['slug'] ?? ''));
+        if ($slug === '' || isset($seenSlugs[$slug])) {
+            continue;
+        }
+        $seenSlugs[$slug] = true;
+
+        $title = textMapLine((string) ($article['title'] ?? 'Untitled Article'));
+        $linkTitle = str_replace(['[', ']'], ['(', ')'], $title !== '' ? $title : $slug);
+        $url = frontSiteUrl($config, '/article/'.rawurlencode($slug));
+        $summary = textMapLine(articleSummary($article, 180));
+        $line = '- ['.$linkTitle.']('.$url.')';
+        if ($summary !== '') {
+            $line .= ': '.$summary;
+        }
+        $lines[] = $line;
+        $emitted++;
+    }
+
+    if ($emitted === 0) {
+        $lines[] = 'No articles have been published yet.';
     }
 
     return rtrim(implode("\n", $lines))."\n";
