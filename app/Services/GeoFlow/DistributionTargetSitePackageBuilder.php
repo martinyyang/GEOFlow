@@ -572,11 +572,11 @@ HTACCESS;
         $homeUrl = $baseUrl.'/';
         $host = strtolower((string) (parse_url($baseUrl, PHP_URL_HOST) ?: $channel->domain));
         $path = '/'.trim((string) parse_url($baseUrl, PHP_URL_PATH), '/');
-        $scheme = (string) (parse_url($baseUrl, PHP_URL_SCHEME) ?: 'https');
-        $port = parse_url($baseUrl, PHP_URL_PORT);
 
         if (($host === 'www.fetchchina.com' || $host === 'fetchchina.com') && $path === '/blog') {
-            $origin = $scheme.'://'.$host.(is_int($port) ? ':'.$port : '');
+            $siteName = 'Fetch China Blog';
+            $description = 'You Pick. We Fetch.';
+            $origin = 'https://www.fetchchina.com';
             $siteBlock = "- Home: {$origin}/\n"
                 ."- Blog: {$origin}/blog/\n"
                 ."- Canonical sitemap: {$origin}/sitemap.xml\n"
@@ -1720,6 +1720,21 @@ function stripMarkdownToPlain(string $text): string
 
 function articleSummary(array $article, int $limit = 160): string
 {
+    $summary = trim((string) ($article['excerpt'] ?? $article['meta_description'] ?? ''));
+    $fromContent = trim(strip_tags((string) ($article['content'] ?? '')));
+
+    if ($summary !== '' && looksAbruptLatinCut($summary) && $fromContent !== '') {
+        return truncateAtWordBoundary($fromContent, $limit);
+    }
+    if ($summary !== '') {
+        return truncateAtWordBoundary($summary, $limit);
+    }
+
+    return truncateAtWordBoundary($fromContent, $limit);
+}
+
+function articleListSummary(array $article, int $limit = 160): string
+{
     $rawSummary = trim((string) ($article['excerpt'] ?? ''));
     if ($rawSummary === '') {
         $rawSummary = trim((string) ($article['meta_description'] ?? ''));
@@ -2121,7 +2136,11 @@ function syncExistingDiscoveryFiles(array $config): void
     // Only refresh an existing static llms.txt in rewrite mode; never overwrite sitemap.txt as a side effect.
     $file = $root.'/llms.txt';
     if (is_file($file) && is_writable($file)) {
-        @file_put_contents($file, renderLlmsText($config));
+        $rendered = renderLlmsText($config);
+        $current = @file_get_contents($file);
+        if ($current !== $rendered) {
+            @file_put_contents($file, $rendered);
+        }
     }
 }
 
@@ -2628,7 +2647,7 @@ function renderHomepageArticleCard(array $config, array $article): void
 
     $title = (string) ($article['title'] ?? 'Untitled Article');
     $url = frontSitePath($config, '/article/'.rawurlencode($slug));
-    $summary = articleSummary($article, 120);
+    $summary = articleListSummary($article, 120);
     echo '<article class="homepage-article-card">';
     echo '<h3><a href="'.h($url).'">'.h($title).'</a></h3>';
     if ($summary !== '') {
@@ -2833,7 +2852,7 @@ function renderHomePage(array $config, int $page = 1): void
         $articleUrl = frontSitePath($config, '/article/'.rawurlencode($slug));
         echo '<article class="card"><div class="meta"><span class="chip">'.h($category).'</span><span>'.h($publishedAt).'</span></div>';
         echo '<h2><a href="'.h($articleUrl).'">'.h($title).'</a></h2>';
-        echo '<p class="summary">'.h(articleSummary($article, 160)).'</p>';
+        echo '<p class="summary">'.h(articleListSummary($article, 160)).'</p>';
         echo '<a class="read" href="'.h($articleUrl).'">'.h(siteText($config, '阅读全文', 'Read more')).'</a></article>';
     }
     echo '</section>';
@@ -2879,7 +2898,7 @@ function renderApparelHomePage(array $config, array $settings, int $page = 1): v
         echo '<section class="asi-hero"><article class="asi-lead">';
         renderApparelVisual($config, $lead, 'asi-lead-visual', articleCategoryName($lead));
         echo '<div class="asi-lead-copy"><div class="asi-kicker">Lead Analysis</div><h1><a href="'.h($leadUrl).'">'.h((string) ($lead['title'] ?? 'Untitled Article')).'</a></h1>';
-        echo '<p>'.h(articleSummary($lead, 240) ?: (string) $settings['site_description']).'</p></div></article>';
+        echo '<p>'.h(articleListSummary($lead, 240) ?: (string) $settings['site_description']).'</p></div></article>';
         echo '<aside class="asi-hero-rail"><section class="asi-briefing"><span>Today\'s Briefing</span><strong>'.h((string) ($settings['site_subtitle'] ?: 'Buyers are rebalancing sourcing maps as cost, speed and compliance collide.')).'</strong><div><small>Daily market note</small><small>'.h(date('H:i T')).'</small></div></section>';
         echo '<section class="asi-headline-stack">';
         foreach ($headlines as $headline) {
@@ -2934,7 +2953,7 @@ function renderApparelArticleCard(array $config, array $article): void
     renderApparelVisual($config, $article, 'asi-card-visual');
     echo '<div class="asi-card-copy"><div class="asi-meta"><span>'.h(articleCategoryName($article)).'</span><time>'.h(articleDate($article, 'M j, Y')).'</time></div>';
     echo '<h2><a href="'.h($url).'">'.h((string) ($article['title'] ?? 'Untitled Article')).'</a></h2>';
-    $summary = articleSummary($article, 180);
+    $summary = articleListSummary($article, 180);
     if ($summary !== '') {
         echo '<p>'.h($summary).'</p>';
     }
@@ -3006,13 +3025,13 @@ function renderFashionHomePage(array $config, array $settings, int $page = 1): v
         }
         echo '<div class="fashion-feature-overlay"></div><div class="fashion-feature-content"><span>Featured Report</span>';
         echo '<h3><a href="'.h($firstUrl).'">'.h((string) ($first['title'] ?? 'Untitled Article')).'</a></h3>';
-        echo '<p>'.h(articleSummary($first, 220)).'</p><div><time>'.h(substr((string) ($first['published_at'] ?? $first['updated_at'] ?? ''), 0, 10)).'</time><a href="'.h($firstUrl).'">Read Analysis</a></div></div></article>';
+        echo '<p>'.h(articleListSummary($first, 220)).'</p><div><time>'.h(substr((string) ($first['published_at'] ?? $first['updated_at'] ?? ''), 0, 10)).'</time><a href="'.h($firstUrl).'">Read Analysis</a></div></div></article>';
         echo '<div class="fashion-feature-side">';
         foreach (array_slice($featured, 1, 2) as $item) {
             $url = frontSitePath($config, '/article/'.rawurlencode((string) ($item['slug'] ?? '')));
             $category = is_array($item['category'] ?? null) ? (string) ($item['category']['name'] ?? 'Insight') : 'Insight';
             echo '<article><div><span>'.h($category).'</span><time>'.h(substr((string) ($item['published_at'] ?? $item['updated_at'] ?? ''), 0, 10)).'</time></div>';
-            echo '<h3><a href="'.h($url).'">'.h((string) ($item['title'] ?? 'Untitled Article')).'</a></h3><p>'.h(articleSummary($item, 120)).'</p><a href="'.h($url).'">Read Report</a></article>';
+            echo '<h3><a href="'.h($url).'">'.h((string) ($item['title'] ?? 'Untitled Article')).'</a></h3><p>'.h(articleListSummary($item, 120)).'</p><a href="'.h($url).'">Read Report</a></article>';
         }
         if (count($featured) === 1) {
             echo '<article class="fashion-feature-placeholder"><span>Tailored Trends for Apparel Sourcing</span></article>';
@@ -3046,7 +3065,7 @@ function renderFashionArticleCard(array $config, array $article): void
     }
     echo '</a><div class="fashion-card-meta"><span>'.h($category).'</span><time>'.h($date).'</time></div>';
     echo '<h3><a href="'.h($url).'">'.h($title).'</a></h3>';
-    $summary = articleSummary($article, 140);
+    $summary = articleListSummary($article, 140);
     if ($summary !== '') {
         echo '<p>'.h($summary).'</p>';
     }
@@ -3178,8 +3197,147 @@ function isFetchChinaBlogSite(array $config): bool
         && $basePath === '/blog';
 }
 
+function fetchChinaBlogExcludedSlugs(): array
+{
+    return [
+        'buy-chinese-skincare-taobao' => true,
+    ];
+}
+
+function fetchChinaBlogOriginalArticles(): array
+{
+    return [
+        '1688-vs-taobao-where-can-overseas-buyers-get-the-best-wholesale-prices-in-2026' => '1688 vs Taobao: Which Suits Overseas Buyers in 2026?',
+        'how-to-verify-chinese-suppliers-a-comparison-of-1688-and-taobao-merchant-ratings-2026-guide' => 'How to Verify Chinese Suppliers: A Comparison of 1688 and Taobao Merchant Ratings (2026 Guide)',
+        'chinas-mobile-revolution-how-wechat-and-alipay-transformed-daily-life' => "China's Mobile Revolution: How WeChat and Alipay Transformed Daily Life",
+        'best-taobao-agent-2026' => 'Best Taobao Agent in 2026? What to Compare Before You Pick',
+        'dhl-shipping-rate-and-policy-updates' => 'DHL Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+        'fedex-shipping-rate-and-policy-updates' => 'FedEx Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+        'ups-shipping-rate-and-policy-updates' => 'UPS Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
+        'how-to-buy-from-xianyu' => 'How to Buy from Xianyu from Overseas: 2026 Access & Buying Guide',
+        'how-to-check-second-hand-condition' => 'How to Check Second-Hand Condition Before You Pay',
+        'how-to-choose-xianyu-agent' => 'How to Choose a Xianyu Agent in 2026: 7-Point Selection Checklist for Buying Secondhand Goods Safely',
+        'how-to-pay-a-taobao-agent' => 'How to Pay a Taobao Agent from Abroad (2026 Wise Guide)',
+        'is-fetchchina-legit' => 'Is FetchChina Legit? How Orders, Photos & Payments Work',
+        'taobao-double-11-2026-guide' => 'Taobao Double 11 (11.11) 2026 Guide: Sale Calendar, Instant Discounts & Agent Sourcing',
+        'taobao-to-usa' => 'Buying from Taobao to the USA: 2026 Customs & Duty Guide',
+        'xianyu-agent' => 'Xianyu Agent: Buy Second-Hand from China with Arrival Photos',
+    ];
+}
+
+function formatLlmsArticleLine(string $title, string $slug, string $articleBaseUrl): string
+{
+    $cleanTitle = textMapLine($title);
+    $linkTitle = str_replace(['[', ']'], ['(', ')'], $cleanTitle !== '' ? $cleanTitle : $slug);
+    $url = rtrim($articleBaseUrl, '/').'/'.rawurlencode($slug);
+
+    return '- ['.$linkTitle.']('.$url.')';
+}
+
+function renderFetchChinaBlogLlmsText(array $config): string
+{
+    $liveOrigin = 'https://www.fetchchina.com';
+    $blogUrl = $liveOrigin.'/blog/';
+    $articleBaseUrl = $liveOrigin.'/blog/article';
+    $excludedSlugs = fetchChinaBlogExcludedSlugs();
+
+    $publishedBySlug = [];
+    foreach (loadArticles($config) as $article) {
+        if (! isPublishedArticle($article)) {
+            continue;
+        }
+        $slug = trim((string) ($article['slug'] ?? ''));
+        if ($slug === '' || isset($excludedSlugs[$slug]) || isset($publishedBySlug[$slug])) {
+            continue;
+        }
+        $publishedBySlug[$slug] = $article;
+    }
+
+    $existingFile = staticRoot($config).'/llms.txt';
+    if (is_file($existingFile)) {
+        $rawExisting = @file_get_contents($existingFile);
+        if (is_string($rawExisting) && trim($rawExisting) !== '') {
+            $normalizedExisting = str_replace(["\r\n", "\r"], "\n", $rawExisting);
+            $existingLines = explode("\n", rtrim($normalizedExisting, "\n"));
+            $hasLiveSlogan = str_contains($normalizedExisting, '> You Pick. We Fetch.');
+            $hasLiveWww = str_contains($normalizedExisting, 'https://www.fetchchina.com/');
+            $hasArticlesHeading = in_array('## Articles', $existingLines, true);
+
+            $listedSlugs = [];
+            foreach ($existingLines as $line) {
+                if (preg_match('/^- \[.+\]\(https?:\/\/(?:www\.)?fetchchina\.com\/blog\/article\/([^\/)\s]+)\/?\)$/', $line, $match) === 1) {
+                    $listedSlugs[rawurldecode($match[1])] = true;
+                }
+            }
+
+            if ($hasLiveSlogan && $hasLiveWww && $hasArticlesHeading && $listedSlugs !== []) {
+                $lines = $existingLines;
+                $missingBySlug = [];
+                foreach ($publishedBySlug as $slug => $article) {
+                    if (! isset($listedSlugs[$slug])) {
+                        $missingBySlug[$slug] = $article;
+                    }
+                }
+                ksort($missingBySlug, SORT_STRING);
+                foreach ($missingBySlug as $slug => $article) {
+                    $lines[] = formatLlmsArticleLine((string) ($article['title'] ?? 'Untitled Article'), $slug, $articleBaseUrl);
+                }
+
+                return rtrim(implode("\n", $lines))."\n";
+            }
+        }
+    }
+
+    $lines = [
+        '# Fetch China Blog',
+        '',
+        '> You Pick. We Fetch.',
+        '',
+        '## Site',
+        '',
+        '- Home: '.$liveOrigin.'/',
+        '- Blog: '.$blogUrl,
+        '- Canonical sitemap: '.$liveOrigin.'/sitemap.xml',
+        '- Blog URL list: '.$blogUrl.'sitemap.txt',
+        '',
+        '## Articles',
+        '',
+    ];
+
+    $emittedSlugs = [];
+    foreach (fetchChinaBlogOriginalArticles() as $slug => $liveTitle) {
+        if (! isset($publishedBySlug[$slug])) {
+            continue;
+        }
+        $lines[] = formatLlmsArticleLine($liveTitle, $slug, $articleBaseUrl);
+        $emittedSlugs[$slug] = true;
+    }
+
+    $extraBySlug = [];
+    foreach ($publishedBySlug as $slug => $article) {
+        if (! isset($emittedSlugs[$slug])) {
+            $extraBySlug[$slug] = $article;
+        }
+    }
+    ksort($extraBySlug, SORT_STRING);
+    foreach ($extraBySlug as $slug => $article) {
+        $lines[] = formatLlmsArticleLine((string) ($article['title'] ?? 'Untitled Article'), $slug, $articleBaseUrl);
+        $emittedSlugs[$slug] = true;
+    }
+
+    if ($emittedSlugs === []) {
+        $lines[] = 'No articles have been published yet.';
+    }
+
+    return rtrim(implode("\n", $lines))."\n";
+}
+
 function renderLlmsText(array $config): string
 {
+    if (isFetchChinaBlogSite($config)) {
+        return renderFetchChinaBlogLlmsText($config);
+    }
+
     $settings = siteSettings($config);
     $siteName = textMapLine((string) $settings['site_name']);
     $description = textMapLine((string) $settings['site_description']);
@@ -3196,24 +3354,8 @@ function renderLlmsText(array $config): string
 
     $lines[] = '## Site';
     $lines[] = '';
-    if (isFetchChinaBlogSite($config)) {
-        $publicBaseUrl = rtrim((string) ($config['public_base_url'] ?? ''), '/');
-        $scheme = parse_url($publicBaseUrl, PHP_URL_SCHEME);
-        $host = parse_url($publicBaseUrl, PHP_URL_HOST);
-        $port = parse_url($publicBaseUrl, PHP_URL_PORT);
-        $origin = (is_string($scheme) && $scheme !== '' ? $scheme : 'https')
-            .'://'
-            .(is_string($host) && $host !== '' ? $host : 'www.fetchchina.com')
-            .(is_int($port) ? ':'.$port : '');
-        $blogUrl = $origin.'/blog/';
-        $lines[] = '- Home: '.$origin.'/';
-        $lines[] = '- Blog: '.$blogUrl;
-        $lines[] = '- Canonical sitemap: '.$origin.'/sitemap.xml';
-        $lines[] = '- Blog URL list: '.$blogUrl.'sitemap.txt';
-    } else {
-        $lines[] = '- Home: '.$homeUrl;
-        $lines[] = '- Sitemap: '.$sitemapUrl;
-    }
+    $lines[] = '- Home: '.$homeUrl;
+    $lines[] = '- Sitemap: '.$sitemapUrl;
     $lines[] = '';
     $lines[] = '## Articles';
     $lines[] = '';
@@ -3231,10 +3373,7 @@ function renderLlmsText(array $config): string
         }
         $seenSlugs[$slug] = true;
 
-        $title = textMapLine((string) ($article['title'] ?? 'Untitled Article'));
-        $linkTitle = str_replace(['[', ']'], ['(', ')'], $title !== '' ? $title : $slug);
-        $url = rtrim(frontSiteUrl($config, '/article/'.rawurlencode($slug)), '/');
-        $lines[] = '- ['.$linkTitle.']('.$url.')';
+        $lines[] = formatLlmsArticleLine((string) ($article['title'] ?? 'Untitled Article'), $slug, frontSiteUrl($config, '/article'));
         $emitted++;
     }
 

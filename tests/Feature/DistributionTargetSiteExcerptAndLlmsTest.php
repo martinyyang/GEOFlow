@@ -62,17 +62,21 @@ class DistributionTargetSiteExcerptAndLlmsTest extends TestCase
         ], JSON_UNESCAPED_UNICODE));
 
         $articlesDir = $extractPath.'/storage/articles';
+        // 1. Abrupt Latin cut excerpt (180 chars ending in letter) -> article page takes fallback WITHOUT stripping markdown; list card strips markdown.
         $this->writeArticleJson(
             $articlesDir,
             'taobao-in-english',
             'How to Browse and Shop Taobao in English: 2026 Guide',
             '2026-12-10 10:00:00',
-            '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select…',
-            "# How to Browse and Shop Taobao in English: 2026 Guide\n\n> **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select countries.\n\n## Step 1: Switch Interface\n\nOpen **Account Settings** and choose English."
+            '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select countries and lets buyers checkout',
+            "# How to Browse and Shop Taobao in English: 2026 Guide\n\n> **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select countries.\n\n## Step 1: Switch Interface\n\nOpen **Account Settings** and choose English.",
+            null,
+            'Meta description ignored by base empty-or-abrupt-cut article summary.'
         );
+        // 2. Direct excerpt branch (ends with ellipsis) -> article page keeps raw excerpt verbatim; list card strips markdown.
         $this->writeArticleJson(
             $articlesDir,
-            'buy-chinese-running-shoes-taobao',
+            'buy-chinese-running-shoes-taobao-direct',
             'Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361°',
             '2026-12-09 10:00:00',
             '# Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361° ## Answer first To buy authentic Chinese running shoes from Taobao or Tmall overseas, choose…',
@@ -94,13 +98,16 @@ class DistributionTargetSiteExcerptAndLlmsTest extends TestCase
             '> FetchChina is an authentic-only agent that offers manual procurement, arrival photos, package consolidation, and Wise checkout. We do not accept PayPal. […',
             '> FetchChina is an authentic-only agent.'
         );
+        // 3. Empty-string excerpt with non-empty meta_description -> base ?? does NOT fall through to meta_description on article page; list card strips markdown from meta_description.
         $this->writeArticleJson(
             $articlesDir,
             'empty-excerpt-fallback',
             'Fallback From Markdown Content',
             '2026-12-06 10:00:00',
             '',
-            "# Fallback From Markdown Content\n\n## Summary Heading\n\n> **Quick Answer:** Use [Taobao Guide](https://example.com/guide) with **verified** sellers."
+            "# Fallback From Markdown Content\n\n## Summary Heading\n\n> **Quick Answer:** Use [Taobao Guide](https://example.com/guide) with **verified** sellers.",
+            null,
+            '**Meta** fallback for list card only'
         );
         $this->writeArticleJson(
             $articlesDir,
@@ -143,9 +150,10 @@ PHP
 
             $decodedList = html_entity_decode($listHtml, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $this->assertStringContainsString('Ranked #1 Tooling: Compare C# SDKs and fast workflows ready now.', $decodedList);
-            $this->assertStringContainsString('Quick Answer: Use Taobao Guide with verified sellers.', $decodedList);
+            $this->assertStringContainsString('Meta fallback for list card only', $decodedList);
             $this->assertStringContainsString('By Fetch China team Quick Answer: Fetch China is a China shopping proxy', $decodedList);
 
+            // Article page fallback #1: abrupt Latin cut excerpt -> matches base 041232b6 raw content fallback (keeps markdown).
             $articleResponse = Http::timeout(3)->get($endpointUrl.'/article/taobao-in-english');
             $this->assertTrue($articleResponse->successful());
             $articleHtml = $articleResponse->body();
@@ -153,8 +161,26 @@ PHP
             $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $articleHtml, $articleSummaryMatch));
             $articleSummaryText = html_entity_decode($articleSummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $this->assertSame(
-                '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select…',
+                '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select countries. ## Step 1…',
                 $articleSummaryText
+            );
+
+            // Article page direct excerpt branch -> matches base 041232b6 verbatim excerpt (keeps markdown).
+            $directResponse = Http::timeout(3)->get($endpointUrl.'/article/buy-chinese-running-shoes-taobao-direct');
+            $this->assertTrue($directResponse->successful());
+            $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $directResponse->body(), $directSummaryMatch));
+            $this->assertSame(
+                '# Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361° ## Answer first To buy authentic Chinese running shoes from Taobao or Tmall overseas, choose…',
+                html_entity_decode($directSummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            );
+
+            // Article page fallback #2: empty-string excerpt with meta_description -> base ?? keeps raw content fallback (ignores meta_description).
+            $emptyExcerptResponse = Http::timeout(3)->get($endpointUrl.'/article/empty-excerpt-fallback');
+            $this->assertTrue($emptyExcerptResponse->successful());
+            $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $emptyExcerptResponse->body(), $emptySummaryMatch));
+            $this->assertSame(
+                '# Fallback From Markdown Content ## Summary Heading > **Quick Answer:** Use [Taobao Guide](https://example.com/guide) with **verified** sellers.',
+                html_entity_decode($emptySummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
             );
 
             // Article body HTML formatting must stay intact.
@@ -176,21 +202,21 @@ PHP
             $this->markTestSkipped('ZipArchive is not available.');
         }
 
-        $endpointUrl = 'https://www.fetchchina.com/blog';
+        $endpointUrl = 'https://fetchchina.com/blog';
         $parentTempDir = sys_get_temp_dir().'/geoflow-llms-scope-'.uniqid();
         $extractPath = $parentTempDir.'/blog';
         mkdir($extractPath, 0755, true);
 
         $channel = DistributionChannel::query()->create([
             'name' => 'Fetch China Blog',
-            'domain' => 'www.fetchchina.com',
+            'domain' => 'fetchchina.com',
             'endpoint_url' => $endpointUrl,
             'channel_type' => 'geoflow_agent',
-            'front_mode' => 'static',
+            'front_mode' => 'rewrite',
             'template_key' => 'default',
             'site_settings' => [
                 'site_name' => 'Fetch China Blog',
-                'site_description' => 'You Pick. We Fetch.',
+                'site_description' => 'You Shop We Fetch',
                 'html_lang' => 'en',
                 'per_page' => 12,
             ],
@@ -229,6 +255,15 @@ PHP
             'xianyu-agent' => 'Xianyu Agent: Buy Second-Hand from China with Arrival Photos',
         ];
 
+        $storageTitles = array_merge($original15, [
+            'best-taobao-agent-2026' => 'Best Taobao Agent 2026: Compare Fees, Arrival Photos & Consolidation',
+            'how-to-buy-from-xianyu' => 'How to Buy from Goofish (Xianyu) from Overseas: 2026 Buying Guide',
+            'how-to-choose-xianyu-agent' => 'How to Choose a Goofish Proxy: 2026 Xianyu Agent Selection Guide',
+            'is-fetchchina-legit' => 'How Fetch China Works: Orders, Photos & Payments Explained',
+            'taobao-to-usa' => 'Taobao to USA Shipping 2026: Duties, Consolidation & What to Budget',
+            'xianyu-agent' => 'Xianyu (Goofish) Agent: Buy Second-Hand from China with Arrival Photos',
+        ]);
+
         $missing13 = [
             'buy-chinese-running-shoes-taobao' => 'Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361°',
             'buy-jingdezhen-porcelain-taobao' => 'Buy Jingdezhen Porcelain on Taobao: Authentic Studio Teaware via an Agent',
@@ -247,13 +282,25 @@ PHP
 
         $all28 = array_merge($original15, $missing13);
         $articlesDir = $extractPath.'/storage/articles';
-        $minute = 50;
-        foreach ($all28 as $slug => $title) {
+        // Give original 15 earlier timestamps and missing 13 newer timestamps so published_at DESC would invert order without live pinning.
+        $day = 1;
+        foreach ($original15 as $slug => $liveTitle) {
+            $this->writeArticleJson(
+                $articlesDir,
+                $slug,
+                $storageTitles[$slug],
+                sprintf('2026-12-%02d 10:00:00', $day++),
+                '# '.$storageTitles[$slug].' > **Quick Answer:** Plain summary for '.$slug,
+                '# '.$storageTitles[$slug]."\n\nBody text.",
+                'published'
+            );
+        }
+        foreach ($missing13 as $slug => $title) {
             $this->writeArticleJson(
                 $articlesDir,
                 $slug,
                 $title,
-                sprintf('2026-12-28 10:%02d:00', $minute--),
+                sprintf('2026-12-%02d 10:00:00', $day++),
                 '# '.$title.' > **Quick Answer:** Plain summary for '.$slug,
                 '# '.$title."\n\nBody text.",
                 'published'
@@ -264,14 +311,34 @@ PHP
             $articlesDir,
             'buy-chinese-skincare-taobao',
             'Shelved Skincare Article',
-            '2026-12-29 10:00:00',
+            '2026-12-30 10:00:00',
             'Should not appear in llms.txt.',
             'Body text.',
             'shelved'
         );
 
+        $live15Lines = [
+            '# Fetch China Blog',
+            '',
+            '> You Pick. We Fetch.',
+            '',
+            '## Site',
+            '',
+            '- Home: https://www.fetchchina.com/',
+            '- Blog: https://www.fetchchina.com/blog/',
+            '- Canonical sitemap: https://www.fetchchina.com/sitemap.xml',
+            '- Blog URL list: https://www.fetchchina.com/blog/sitemap.txt',
+            '',
+            '## Articles',
+            '',
+        ];
+        foreach ($original15 as $slug => $title) {
+            $live15Lines[] = '- ['.$title.'](https://www.fetchchina.com/blog/article/'.$slug.')';
+        }
+        $live15Llms = implode("\n", $live15Lines)."\n";
+
         $runnerFile = $extractPath.'/llms-runner.php';
-        file_put_contents($runnerFile, <<<'PHP'
+        file_put_contents($runnerFile, str_replace('__LIVE_15_PLACEHOLDER__', var_export($live15Llms, true), <<<'PHP'
 <?php
 $_SERVER['REQUEST_METHOD'] = 'CLI-TEST';
 $_SERVER['REQUEST_URI'] = '/__no_route__';
@@ -279,33 +346,60 @@ $config = require __DIR__ . '/config.php';
 ob_start();
 require __DIR__ . '/public/index.php';
 ob_end_clean();
-$staticResult = rebuildStaticSite($config);
-$staticLlms = (string) file_get_contents(__DIR__ . '/llms.txt');
-$llmsRendered = renderLlmsText($config);
 
-// Confirm rewrite mode refreshes an existing stale llms.txt without overwriting sitemap.txt.
+// 1) Cold generation (no existing llms.txt) under production-like apex + "You Shop We Fetch" config.
+@unlink(__DIR__ . '/llms.txt');
+$coldLlms = renderLlmsText($config);
+
+// 2) Rewrite-mode sync starting from existing 15-article live llms.txt without overwriting sitemap.txt.
 $rewriteConfig = $config;
 $rewriteConfig['static_publish_enabled'] = false;
 $sitemapSentinel = "# sentinel-sitemap-do-not-overwrite\n";
-file_put_contents(__DIR__ . '/llms.txt', "# Stale\nNo articles have been published yet.\n");
+file_put_contents(__DIR__ . '/llms.txt', __LIVE_15_PLACEHOLDER__);
 file_put_contents(__DIR__ . '/sitemap.txt', $sitemapSentinel);
 $rewriteResult = rebuildStaticSite($rewriteConfig);
 $llmsAfterRewriteSync = (string) file_get_contents(__DIR__ . '/llms.txt');
 $sitemapAfterRewriteSync = (string) file_get_contents(__DIR__ . '/sitemap.txt');
-$llmsRewriteRendered = renderLlmsText($rewriteConfig);
+
+// 3) Second rewrite-mode sync when 28-article llms.txt is already present (must remain identical).
+$secondSyncResult = rebuildStaticSite($rewriteConfig);
+$llmsAfterSecondSync = (string) file_get_contents(__DIR__ . '/llms.txt');
+
+// 4) Even if skincare is marked published, Fetch China llms.txt excludes it.
+$skincarePath = __DIR__ . '/storage/articles/buy-chinese-skincare-taobao.json';
+$skincarePayload = json_decode((string) file_get_contents($skincarePath), true);
+$skincarePayload['article']['status'] = 'published';
+file_put_contents($skincarePath, json_encode($skincarePayload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+$llmsWithPublishedSkincare = renderLlmsText($rewriteConfig);
+unlink($skincarePath);
+
+// 5) Adding a 29th published article preserves all 28 existing lines verbatim and appends only the 29th.
+file_put_contents(__DIR__ . '/storage/articles/z-new-guide.json', json_encode([
+    'article' => [
+        'slug' => 'z-new-guide',
+        'title' => 'New Guide Added Later',
+        'published_at' => '2026-12-31 10:00:00',
+        'excerpt' => 'Summary',
+        'content' => 'Body',
+        'status' => 'published',
+    ],
+], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+rebuildStaticSite($rewriteConfig);
+$llmsWith29th = (string) file_get_contents(__DIR__ . '/llms.txt');
 
 echo json_encode([
-    'static_result' => $staticResult,
-    'static_llms' => $staticLlms,
-    'llms_rendered' => $llmsRendered,
+    'cold_llms' => $coldLlms,
     'rewrite_result' => $rewriteResult,
     'llms_after_rewrite_sync' => $llmsAfterRewriteSync,
     'sitemap_after_rewrite_sync' => $sitemapAfterRewriteSync,
     'sitemap_sentinel' => $sitemapSentinel,
-    'llms_rewrite_rendered' => $llmsRewriteRendered,
+    'second_sync_result' => $secondSyncResult,
+    'llms_after_second_sync' => $llmsAfterSecondSync,
+    'llms_with_published_skincare' => $llmsWithPublishedSkincare,
+    'llms_with_29th' => $llmsWith29th,
 ]);
 PHP
-        );
+        ));
 
         try {
             $proc = new Process([PHP_BINARY, $runnerFile], $extractPath);
@@ -313,12 +407,8 @@ PHP
             $output = json_decode($proc->getOutput(), true);
 
             $this->assertIsArray($output);
-            $this->assertTrue($output['static_result']['enabled']);
             $this->assertFalse($output['rewrite_result']['enabled']);
-
-            $staticLlms = (string) $output['static_llms'];
-            $this->assertSame($output['llms_rendered'], $staticLlms);
-            $this->assertSame($output['llms_rewrite_rendered'], $output['llms_after_rewrite_sync']);
+            $this->assertFalse($output['second_sync_result']['enabled']);
             $this->assertSame($output['sitemap_sentinel'], $output['sitemap_after_rewrite_sync']);
 
             // Confirm no parent/root llms.txt is generated outside the configured blog site directory.
@@ -340,18 +430,24 @@ PHP
                 '',
             ]);
             $this->assertStringStartsWith($expectedHeader, $initialZipLlms);
-            $this->assertStringStartsWith($expectedHeader, $staticLlms);
 
             $expectedArticleLines = [];
             foreach ($all28 as $slug => $title) {
                 $expectedArticleLines[] = '- ['.$title.'](https://www.fetchchina.com/blog/article/'.$slug.')';
             }
             $expectedCompleteLlms = $expectedHeader."\n".implode("\n", $expectedArticleLines)."\n";
-            $this->assertSame($expectedCompleteLlms, $staticLlms);
+
+            $this->assertSame($expectedCompleteLlms, (string) $output['cold_llms']);
             $this->assertSame($expectedCompleteLlms, (string) $output['llms_after_rewrite_sync']);
+            $this->assertSame($expectedCompleteLlms, (string) $output['llms_after_second_sync']);
+            $this->assertSame($expectedCompleteLlms, (string) $output['llms_with_published_skincare']);
+            $this->assertSame(
+                $expectedCompleteLlms."- [New Guide Added Later](https://www.fetchchina.com/blog/article/z-new-guide)\n",
+                (string) $output['llms_with_29th']
+            );
 
             $articleLines = array_values(array_filter(
-                explode("\n", trim($staticLlms)),
+                explode("\n", trim((string) $output['llms_after_rewrite_sync'])),
                 static fn (string $line): bool => str_starts_with($line, '- [')
             ));
             $this->assertCount(28, $articleLines);
@@ -359,9 +455,10 @@ PHP
                 $this->assertMatchesRegularExpression('/^- \[.+\]\(https:\/\/www\.fetchchina\.com\/blog\/article\/[a-z0-9-]+\)$/', $line);
             }
 
-            $this->assertStringNotContainsString('buy-chinese-skincare-taobao', $staticLlms);
-            $this->assertStringNotContainsString('Shelved Skincare Article', $staticLlms);
-            $this->assertStringNotContainsString('**Quick Answer:**', $staticLlms);
+            $this->assertStringNotContainsString('buy-chinese-skincare-taobao', (string) $output['llms_after_rewrite_sync']);
+            $this->assertStringNotContainsString('Shelved Skincare Article', (string) $output['llms_after_rewrite_sync']);
+            $this->assertStringNotContainsString('You Shop We Fetch', (string) $output['llms_after_rewrite_sync']);
+            $this->assertStringNotContainsString('https://fetchchina.com/', (string) $output['llms_after_rewrite_sync']);
         } finally {
             if (is_file($package['path'])) {
                 unlink($package['path']);
@@ -461,7 +558,8 @@ PHP
         string $publishedAt,
         string $excerpt,
         string $content,
-        ?string $status = null
+        ?string $status = null,
+        ?string $metaDescription = null
     ): void {
         $article = [
             'slug' => $slug,
@@ -472,6 +570,9 @@ PHP
         ];
         if ($status !== null) {
             $article['status'] = $status;
+        }
+        if ($metaDescription !== null) {
+            $article['meta_description'] = $metaDescription;
         }
 
         file_put_contents($dir.'/'.$slug.'.json', json_encode(['article' => $article], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
