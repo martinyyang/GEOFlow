@@ -16,7 +16,7 @@ class DistributionTargetSiteExcerptAndLlmsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_list_summaries_strip_markdown_while_article_page_summary_and_body_keep_base_behavior(): void
+    public function test_list_and_article_page_summaries_strip_markdown_while_article_body_keeps_base_behavior(): void
     {
         if (! class_exists(ZipArchive::class)) {
             $this->markTestSkipped('ZipArchive is not available.');
@@ -153,7 +153,7 @@ PHP
             $this->assertStringContainsString('Meta fallback for list card only', $decodedList);
             $this->assertStringContainsString('By Fetch China team Quick Answer: Fetch China is a China shopping proxy', $decodedList);
 
-            // Article page fallback #1: abrupt Latin cut excerpt -> matches base 041232b6 raw content fallback (keeps markdown).
+            // Article page fallback #1: abrupt Latin cut excerpt -> same fallback text, markdown markers stripped.
             $articleResponse = Http::timeout(3)->get($endpointUrl.'/article/taobao-in-english');
             $this->assertTrue($articleResponse->successful());
             $articleHtml = $articleResponse->body();
@@ -161,25 +161,25 @@ PHP
             $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $articleHtml, $articleSummaryMatch));
             $articleSummaryText = html_entity_decode($articleSummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $this->assertSame(
-                '# How to Browse and Shop Taobao in English: 2026 Guide > **Quick Answer:** In 2026, Taobao officially provides an integrated English interface for select countries. ## Step 1…',
+                'Quick Answer: In 2026, Taobao officially provides an integrated English interface for select countries. Step 1…',
                 $articleSummaryText
             );
 
-            // Article page direct excerpt branch -> matches base 041232b6 verbatim excerpt (keeps markdown).
+            // Article page direct excerpt branch -> same excerpt text, markdown markers stripped.
             $directResponse = Http::timeout(3)->get($endpointUrl.'/article/buy-chinese-running-shoes-taobao-direct');
             $this->assertTrue($directResponse->successful());
             $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $directResponse->body(), $directSummaryMatch));
             $this->assertSame(
-                '# Buy Chinese Running Shoes on Taobao: Li-Ning, Anta, Xtep & 361° ## Answer first To buy authentic Chinese running shoes from Taobao or Tmall overseas, choose…',
+                'Answer first To buy authentic Chinese running shoes from Taobao or Tmall overseas, choose…',
                 html_entity_decode($directSummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
             );
 
-            // Article page fallback #2: empty-string excerpt with meta_description -> base ?? keeps raw content fallback (ignores meta_description).
+            // Article page fallback #2: empty-string excerpt with meta_description -> base ?? keeps content fallback (ignores meta_description), markdown markers stripped.
             $emptyExcerptResponse = Http::timeout(3)->get($endpointUrl.'/article/empty-excerpt-fallback');
             $this->assertTrue($emptyExcerptResponse->successful());
             $this->assertSame(1, preg_match('/<p class="summary">(.*?)<\/p>/s', $emptyExcerptResponse->body(), $emptySummaryMatch));
             $this->assertSame(
-                '# Fallback From Markdown Content ## Summary Heading > **Quick Answer:** Use [Taobao Guide](https://example.com/guide) with **verified** sellers.',
+                'Summary Heading Quick Answer: Use Taobao Guide with verified sellers.',
                 html_entity_decode($emptySummaryMatch[1], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
             );
 
@@ -241,18 +241,18 @@ PHP
             '1688-vs-taobao-where-can-overseas-buyers-get-the-best-wholesale-prices-in-2026' => '1688 vs Taobao: Which Suits Overseas Buyers in 2026?',
             'how-to-verify-chinese-suppliers-a-comparison-of-1688-and-taobao-merchant-ratings-2026-guide' => 'How to Verify Chinese Suppliers: A Comparison of 1688 and Taobao Merchant Ratings (2026 Guide)',
             'chinas-mobile-revolution-how-wechat-and-alipay-transformed-daily-life' => "China's Mobile Revolution: How WeChat and Alipay Transformed Daily Life",
-            'best-taobao-agent-2026' => 'Best Taobao Agent in 2026? What to Compare Before You Pick',
+            'best-taobao-agent-2026' => 'Best Taobao Agent 2026: Compare Fees, Arrival Photos & Consolidation',
             'dhl-shipping-rate-and-policy-updates' => 'DHL Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
             'fedex-shipping-rate-and-policy-updates' => 'FedEx Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
             'ups-shipping-rate-and-policy-updates' => 'UPS Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
-            'how-to-buy-from-xianyu' => 'How to Buy from Xianyu from Overseas: 2026 Access & Buying Guide',
+            'how-to-buy-from-xianyu' => 'How to Buy from Goofish (Xianyu) from Overseas: 2026 Buying Guide',
             'how-to-check-second-hand-condition' => 'How to Check Second-Hand Condition Before You Pay',
-            'how-to-choose-xianyu-agent' => 'How to Choose a Xianyu Agent in 2026: 7-Point Selection Checklist for Buying Secondhand Goods Safely',
+            'how-to-choose-xianyu-agent' => 'How to Choose a Goofish Proxy: 2026 Xianyu Agent Selection Guide',
             'how-to-pay-a-taobao-agent' => 'How to Pay a Taobao Agent from Abroad (2026 Wise Guide)',
-            'is-fetchchina-legit' => 'Is FetchChina Legit? How Orders, Photos & Payments Work',
+            'is-fetchchina-legit' => 'Is FetchChina Legit? Orders, Arrival Photos & Wise Payments',
             'taobao-double-11-2026-guide' => 'Taobao Double 11 (11.11) 2026 Guide: Sale Calendar, Instant Discounts & Agent Sourcing',
-            'taobao-to-usa' => 'Buying from Taobao to the USA: 2026 Customs & Duty Guide',
-            'xianyu-agent' => 'Xianyu Agent: Buy Second-Hand from China with Arrival Photos',
+            'taobao-to-usa' => 'Taobao Shipping to USA (2026): Costs, Tariffs & Consolidation',
+            'xianyu-agent' => 'Xianyu (Goofish) Agent: Buy Second-Hand from China with Arrival Photos',
         ];
 
         $storageTitles = array_merge($original15, [

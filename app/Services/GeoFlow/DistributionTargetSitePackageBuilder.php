@@ -1718,6 +1718,26 @@ function stripMarkdownToPlain(string $text): string
     return trim($text);
 }
 
+/**
+ * Article-page <p class="summary">: keep the same source text and length as before,
+ * but drop a leading copy of the article title heading and strip markdown markers.
+ * Display only; stored excerpt and article body are not changed.
+ */
+function articlePageSummaryPlain(string $summary, string $title): string
+{
+    $title = trim($title);
+    if ($title !== '') {
+        $pattern = '/^\s*#{1,6}\s*'.preg_quote($title, '/').'(?=\s|$)/u';
+        $stripped = preg_replace($pattern, '', $summary, 1);
+        if (is_string($stripped)) {
+            $summary = $stripped;
+        }
+    }
+    $plain = stripMarkdownToPlain($summary);
+
+    return $plain !== '' ? $plain : trim($summary);
+}
+
 function articleSummary(array $article, int $limit = 160): string
 {
     $summary = trim((string) ($article['excerpt'] ?? $article['meta_description'] ?? ''));
@@ -3143,11 +3163,11 @@ function renderArticlePage(array $config, string $slug): void
     }
     $excerpt = trim((string) ($article['excerpt'] ?? ''));
     if ($excerpt !== '' && ! looksAbruptLatinCut($excerpt)) {
-        echo '<p class="summary">'.h($excerpt).'</p>';
+        echo '<p class="summary">'.h(articlePageSummaryPlain($excerpt, $title)).'</p>';
     } else {
         $summary = articleSummary($article, 180);
         if ($summary !== '') {
-            echo '<p class="summary">'.h($summary).'</p>';
+            echo '<p class="summary">'.h(articlePageSummaryPlain($summary, $title)).'</p>';
         }
     }
     if ($isApparel) {
@@ -3210,18 +3230,18 @@ function fetchChinaBlogOriginalArticles(): array
         '1688-vs-taobao-where-can-overseas-buyers-get-the-best-wholesale-prices-in-2026' => '1688 vs Taobao: Which Suits Overseas Buyers in 2026?',
         'how-to-verify-chinese-suppliers-a-comparison-of-1688-and-taobao-merchant-ratings-2026-guide' => 'How to Verify Chinese Suppliers: A Comparison of 1688 and Taobao Merchant Ratings (2026 Guide)',
         'chinas-mobile-revolution-how-wechat-and-alipay-transformed-daily-life' => "China's Mobile Revolution: How WeChat and Alipay Transformed Daily Life",
-        'best-taobao-agent-2026' => 'Best Taobao Agent in 2026? What to Compare Before You Pick',
+        'best-taobao-agent-2026' => 'Best Taobao Agent 2026: Compare Fees, Arrival Photos & Consolidation',
         'dhl-shipping-rate-and-policy-updates' => 'DHL Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
         'fedex-shipping-rate-and-policy-updates' => 'FedEx Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
         'ups-shipping-rate-and-policy-updates' => 'UPS Shipping Rate & Policy Updates (2026): What Changed for China Outbound Buyers',
-        'how-to-buy-from-xianyu' => 'How to Buy from Xianyu from Overseas: 2026 Access & Buying Guide',
+        'how-to-buy-from-xianyu' => 'How to Buy from Goofish (Xianyu) from Overseas: 2026 Buying Guide',
         'how-to-check-second-hand-condition' => 'How to Check Second-Hand Condition Before You Pay',
-        'how-to-choose-xianyu-agent' => 'How to Choose a Xianyu Agent in 2026: 7-Point Selection Checklist for Buying Secondhand Goods Safely',
+        'how-to-choose-xianyu-agent' => 'How to Choose a Goofish Proxy: 2026 Xianyu Agent Selection Guide',
         'how-to-pay-a-taobao-agent' => 'How to Pay a Taobao Agent from Abroad (2026 Wise Guide)',
-        'is-fetchchina-legit' => 'Is FetchChina Legit? How Orders, Photos & Payments Work',
+        'is-fetchchina-legit' => 'Is FetchChina Legit? Orders, Arrival Photos & Wise Payments',
         'taobao-double-11-2026-guide' => 'Taobao Double 11 (11.11) 2026 Guide: Sale Calendar, Instant Discounts & Agent Sourcing',
-        'taobao-to-usa' => 'Buying from Taobao to the USA: 2026 Customs & Duty Guide',
-        'xianyu-agent' => 'Xianyu Agent: Buy Second-Hand from China with Arrival Photos',
+        'taobao-to-usa' => 'Taobao Shipping to USA (2026): Costs, Tariffs & Consolidation',
+        'xianyu-agent' => 'Xianyu (Goofish) Agent: Buy Second-Hand from China with Arrival Photos',
     ];
 }
 
