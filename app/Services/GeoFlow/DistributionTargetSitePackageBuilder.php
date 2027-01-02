@@ -192,8 +192,15 @@ HTACCESS;
         if ($siteName !== '') {
             $head .= '<meta property="og:site_name" content="'.$this->h($siteName).'">';
         }
-        if ((string) ($settings['site_favicon'] ?? '') !== '') {
-            $head .= '<link rel="icon" href="'.$this->h((string) $settings['site_favicon']).'">';
+        $favicon = (string) ($settings['site_favicon'] ?? '');
+        $faviconBaseUrl = $this->publicFrontBaseUrl((string) $channel->endpoint_url);
+        $faviconHost = strtolower((string) (parse_url($faviconBaseUrl, PHP_URL_HOST) ?: $channel->domain));
+        $faviconPath = '/'.trim((string) parse_url($faviconBaseUrl, PHP_URL_PATH), '/');
+        if (($faviconHost === 'www.fetchchina.com' || $faviconHost === 'fetchchina.com') && $faviconPath === '/blog') {
+            $favicon = '/favicon.svg';
+        }
+        if ($favicon !== '') {
+            $head .= '<link rel="icon" href="'.$this->h($favicon).'">';
         }
         $experienceHtml = $this->initialHomepageExperienceHtml($settings);
         if ($experienceHtml === '') {
@@ -2508,8 +2515,9 @@ function pageHeader(array $config, string $title, array $pageMeta = []): void
         echo '<meta property="og:url" content="'.h((string) $seo['canonical_url']).'">';
     }
     echo '<meta property="og:site_name" content="'.h($siteName).'">';
-    if ((string) $settings['site_favicon'] !== '') {
-        echo '<link rel="icon" href="'.h((string) $settings['site_favicon']).'">';
+    $favicon = isFetchChinaBlogSite($config) ? '/favicon.svg' : (string) $settings['site_favicon'];
+    if ($favicon !== '') {
+        echo '<link rel="icon" href="'.h($favicon).'">';
     }
     echo '<link rel="stylesheet" href="'.h(frontVersionedAssetPath($config, '/assets/css/site.css')).'">';
     echo '<script defer src="'.h(frontVersionedAssetPath($config, '/assets/js/site.js')).'"></script>';
@@ -2547,8 +2555,9 @@ function apparelPageHeader(array $config, array $settings, string $title, array 
         echo '<meta property="og:url" content="'.h((string) $seo['canonical_url']).'">';
     }
     echo '<meta property="og:site_name" content="'.h($siteName).'">';
-    if ((string) $settings['site_favicon'] !== '') {
-        echo '<link rel="icon" href="'.h((string) $settings['site_favicon']).'">';
+    $favicon = isFetchChinaBlogSite($config) ? '/favicon.svg' : (string) $settings['site_favicon'];
+    if ($favicon !== '') {
+        echo '<link rel="icon" href="'.h($favicon).'">';
     }
     echo '<link rel="stylesheet" href="'.h(frontVersionedAssetPath($config, '/assets/css/site.css')).'">';
     echo '<script defer src="'.h(frontVersionedAssetPath($config, '/assets/js/site.js')).'"></script>';
